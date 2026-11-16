@@ -13,7 +13,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 import os
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv
 
@@ -85,6 +85,10 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
 _db_url = urlparse(os.environ['DATABASE_URL'])
+# Query-string params (e.g. `?sslmode=require`, which hosted Postgres
+# providers like Neon include in their connection string) are passed
+# through as connection OPTIONS instead of being silently dropped.
+_db_options = {k: v[0] for k, v in parse_qs(_db_url.query).items()}
 
 DATABASES = {
     'default': {
@@ -94,6 +98,7 @@ DATABASES = {
         'PASSWORD': _db_url.password,
         'HOST': _db_url.hostname,
         'PORT': _db_url.port or 5432,
+        'OPTIONS': _db_options,
     }
 }
 

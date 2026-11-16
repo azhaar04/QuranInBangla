@@ -30,3 +30,6 @@ frontend/node_modules/
 frontend/dist/
 frontend/.env
 
+
+# Claude Code local-only settings (per-machine permissions, not shared)
+.claude/settings.local.json
