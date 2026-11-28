@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import AppShell from '../components/layout/AppShell'
 import Pagination from '../components/ui/Pagination'
@@ -10,11 +10,18 @@ const PAGE_SIZE = 15
 const CELL_CLASS = 'flex min-w-0 items-center px-6 py-5'
 const GRID_COLS = 'grid-cols-[minmax(160px,1fr)_minmax(320px,3fr)]'
 
-function ResultRow({ result, isLast, onClick }) {
-  const cellClass = `${CELL_CLASS} ${isLast ? '' : 'border-b-[1.333px] border-divider'} group-hover:bg-page transition-colors`
+function ResultRow({ result, isLast, isLastVisited, onClick }) {
+  const cellClass = `${CELL_CLASS} ${isLast ? '' : 'border-b-[1.333px] border-divider'} ${
+    isLastVisited ? 'bg-page' : ''
+  } group-hover:bg-page transition-colors`
   return (
-    <button type="button" onClick={onClick} className="group contents text-left cursor-pointer">
-      <div className={cellClass}>
+    <button
+      type="button"
+      onClick={onClick}
+      data-verse-key={result.verse_key}
+      className="group contents text-left cursor-pointer"
+    >
+      <div className={`${cellClass} ${isLastVisited ? 'shadow-[inset_3px_0_0_var(--color-gold)]' : ''}`}>
         <div>
           <p className="text-[16.667px] font-medium text-heading">
             {toBanglaNumeral(result.surah_number)} · {result.surah_name_bangla}
@@ -27,7 +34,7 @@ function ResultRow({ result, isLast, onClick }) {
           {!result.is_full_ayah && '… '}
           {result.portion.map((token, index) => (
             <span key={index}>
-              <span className={token.is_match ? 'rounded px-1 bg-search-highlight' : ''}>{token.text}</span>
+              <span className={token.is_match ? 'rounded px-1 bg-search-match' : ''}>{token.text}</span>
               {index < result.portion.length - 1 ? ' ' : ''}
             </span>
           ))}
@@ -40,22 +47,58 @@ function ResultRow({ result, isLast, onClick }) {
 
 export default function SearchPage() {
   const navigate = useNavigate()
-  const [queryInput, setQueryInput] = useState('')
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
+  const location = useLocation()
+  // The search lives in the URL (?q=...&page=...) so browser Back, and the
+  // workspace's back arrow, return to the same results.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const query = (searchParams.get('q') || '').trim()
+  const page = Math.max(1, parseInt(searchParams.get('page'), 10) || 1)
+  const [queryInput, setQueryInput] = useState(query)
+  const lastVisited = location.state?.lastVisitedVerseKey
+  const scrolledToLastVisited = useRef(false)
   const [results, setResults] = useState([])
   const [totalCount, setTotalCount] = useState(0)
   const [loading, setLoading] = useState(false)
   const [hasSearched, setHasSearched] = useState(false)
 
   useEffect(() => {
-    const timeout = setTimeout(() => setQuery(queryInput.trim()), 300)
+    const timeout = setTimeout(() => {
+      const next = queryInput.trim()
+      if (next === query) return
+      // New search -> back to page 1; replace so typing doesn't flood history.
+      setSearchParams(next ? { q: next } : {}, { replace: true })
+    }, 300)
     return () => clearTimeout(timeout)
-  }, [queryInput])
+  }, [queryInput, query, setSearchParams])
+
+  function setPage(nextPage) {
+    setSearchParams({ q: query, page: String(nextPage) })
+  }
+
+  function openResult(result) {
+    // Remember which result was opened on this history entry, so coming
+    // back highlights it and scrolls it into view.
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: { lastVisitedVerseKey: result.verse_key } },
+    )
+    navigate(`/surahs/${result.surah_number}/ayahs/${result.ayah_number}`, {
+      state: {
+        backTo: { pathname: location.pathname, search: location.search },
+        backState: { lastVisitedVerseKey: result.verse_key },
+        backLabel: 'অনুসন্ধানে ফিরে যান',
+      },
+    })
+  }
 
   useEffect(() => {
-    setPage(1)
-  }, [query])
+    if (loading || !lastVisited || scrolledToLastVisited.current) return
+    const node = document.querySelector(`[data-verse-key="${lastVisited}"] > div`)
+    if (node) {
+      node.scrollIntoView({ block: 'center' })
+      scrolledToLastVisited.current = true
+    }
+  }, [loading, results, lastVisited])
 
   useEffect(() => {
     if (!query) {
@@ -92,7 +135,7 @@ export default function SearchPage() {
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
               placeholder="যেমন: رحيم"
-              className="h-[66.667px] w-full rounded-xl border border-border-subtle bg-surface-subtle pl-4 pr-14 font-arabic text-[26.667px] text-heading placeholder:text-muted-2 focus:border-brand-dark focus:outline-none focus:ring-1 focus:ring-brand-dark"
+              className="h-[66.667px] w-full rounded-xl border border-border-subtle bg-surface-subtle pl-12 pr-5 text-[19px] text-heading placeholder:text-muted-2 focus:border-brand-dark focus:outline-none focus:ring-1 focus:ring-brand-dark"
             />
           </div>
           {hasSearched && !loading && (
@@ -126,9 +169,8 @@ export default function SearchPage() {
                         key={result.verse_key}
                         result={result}
                         isLast={index === results.length - 1}
-                        onClick={() =>
-                          navigate(`/surahs/${result.surah_number}/ayahs/${result.ayah_number}`)
-                        }
+                        isLastVisited={result.verse_key === lastVisited}
+                        onClick={() => openResult(result)}
                       />
                     ))}
                   </div>

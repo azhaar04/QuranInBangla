@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 import pyarabic.araby as araby
 
@@ -44,6 +45,41 @@ def strip_diacritics(text: str) -> str:
     text = re.sub(QURANIC_ANNOTATION_RANGE, '', text)
     text = ' '.join(text.split())
     return text
+
+
+# Leftover combining marks strip_diacritics() (pyarabic) doesn't remove:
+# Quranic small high marks (U+0610-U+061A), the full harakat block incl.
+# maddah/hamza above/below, subscript alif, inverted damma etc.
+# (U+064B-U+065F), and superscript (dagger) alif (U+0670).
+_SEARCH_EXTRA_MARKS = '[{}-{}{}-{}{}]'.format(
+    chr(0x0610), chr(0x061A), chr(0x064B), chr(0x065F), chr(0x0670)
+)
+
+# Letter forms folded together for search, so typing on an ordinary
+# keyboard finds Quranic spellings: alif with madda / hamza above / hamza
+# below / alif wasla -> plain alif, and alif maksura -> yeh.
+_SEARCH_LETTER_FOLD = str.maketrans({
+    chr(0x0622): chr(0x0627),
+    chr(0x0623): chr(0x0627),
+    chr(0x0625): chr(0x0627),
+    chr(0x0671): chr(0x0627),
+    chr(0x0649): chr(0x064A),
+})
+
+
+def normalize_for_search(text: str) -> str:
+    """
+    Search key for `word.normalized_text` and for search queries — both
+    sides MUST go through this same function. Strips every diacritic/mark
+    (strip_diacritics() plus the marks it misses) and folds alif/yeh
+    variants (see _SEARCH_LETTER_FOLD), so the search page can require a
+    whole-word match while staying diacritics- and keyboard-insensitive.
+    Never used for word identity — see strip_quranic_annotations().
+    """
+    text = unicodedata.normalize('NFC', text)
+    text = strip_diacritics(text)
+    text = re.sub(_SEARCH_EXTRA_MARKS, '', text)
+    return text.translate(_SEARCH_LETTER_FOLD)
 
 
 def strip_quranic_annotations(text: str) -> str:

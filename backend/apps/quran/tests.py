@@ -383,12 +383,39 @@ class SearchAyahViewTests(APITestCase):
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['results'][0]['verse_key'], '1:1')
 
-    def test_matches_via_exact_arabic_text_substring(self):
+    def test_matches_exact_word_with_diacritics(self):
         self._make_ayah(self.surah, 1, ['بِسْمِ', 'اللَّهِ'], match_positions=[1])
 
         response = self._search('بِسْمِ')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['count'], 1)
+
+    def test_part_of_a_word_does_not_match(self):
+        self._make_ayah(self.surah, 1, ['بِسْمِ', 'اللَّهِ'], match_positions=[1])
+
+        for partial in ('بس', 'سم', 'بِسْ'):
+            response = self._search(partial)
+            self.assertEqual(response.data['count'], 0, partial)
+
+    def test_longer_word_containing_query_does_not_match(self):
+        # "ٱلرَّحِيمِ" contains "رحيم" but isn't the word "رحيم" itself.
+        ayah = Ayah.objects.create(surah=self.surah, ayah_number=3, verse_key='1:3', arabic_text='ٱلرَّحِيمِ')
+        WordOccurrence.objects.create(
+            ayah=ayah, word=Word.objects.create(arabic_text='ٱلرَّحِيمِ'), position=1, raw_text='ٱلرَّحِيمِ'
+        )
+        self.assertEqual(self._search('رحيم').data['count'], 0)
+        self.assertEqual(self._search('الرحيم').data['count'], 1)
+
+    def test_plain_keyboard_alif_and_yeh_match_quranic_forms(self):
+        # Alif wasla + dagger alif typed as plain alif; alif maksura typed as yeh.
+        ayah = Ayah.objects.create(surah=self.surah, ayah_number=4, verse_key='1:4', arabic_text='x')
+        for position, text in enumerate(['ٱلرَّحۡمَٰنِ', 'عَلَىٰ'], start=1):
+            WordOccurrence.objects.create(
+                ayah=ayah, word=Word.objects.create(arabic_text=text), position=position, raw_text=text
+            )
+        self.assertEqual(self._search('الرحمن').data['count'], 1)
+        self.assertEqual(self._search('علي').data['count'], 1)
+        self.assertEqual(self._search('على').data['count'], 1)
 
     def test_empty_query_returns_no_results(self):
         self._make_ayah(self.surah, 1, ['بِسْمِ', 'اللَّهِ'], match_positions=[1])
@@ -622,3 +649,102 @@ class ActivityLogWordOccurrenceResolutionTests(APITestCase):
 
         self.assertEqual(results[self.log_surah2.id]['word_occurrence_id'], self.occurrence2.id)
         self.assertEqual(results[self.log_surah2.id]['surah_number'], 2)
+
+
+class WordOccurrenceFormatTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='admin', password='pass1234')
+        self.client.force_authenticate(user=self.user)
+        surah = Surah.objects.create(
+            number=1, name_arabic='الفاتحة', name_bangla='আল ফাতিহা',
+            meaning_bangla='সূচনা', name_english='Al-Fatihah', total_ayah=7,
+        )
+        self.ayah = Ayah.objects.create(
+            surah=surah, ayah_number=1, verse_key='1:1', arabic_text='بِسْمِ ٱللَّهِ',
+        )
+        word_a = Word.objects.create(arabic_text='بِسْمِ')
+        word_b = Word.objects.create(arabic_text='ٱللَّهِ')
+        self.occ_a = WordOccurrence.objects.create(ayah=self.ayah, word=word_a, position=1, raw_text='بِسْمِ')
+        self.occ_b = WordOccurrence.objects.create(ayah=self.ayah, word=word_b, position=2, raw_text='ٱللَّهِ')
+        self.url = reverse('quran:word_occurrence_format')
+
+    def test_bulk_update_applies_only_given_fields(self):
+        self.occ_b.is_underlined = True
+        self.occ_b.save()
+        response = self.client.patch(self.url, {'updates': [
+            {'id': self.occ_a.id, 'font_size': 28, 'is_bold': True},
+            {'id': self.occ_b.id, 'highlight_color': 'FFFF00'},
+        ]}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.occ_a.refresh_from_db()
+        self.occ_b.refresh_from_db()
+        self.assertEqual((self.occ_a.font_size, self.occ_a.is_bold), (28, True))
+        self.assertEqual(self.occ_b.highlight_color, 'FFFF00')
+        self.assertTrue(self.occ_b.is_underlined)  # untouched
+        self.assertIsNone(self.occ_b.font_size)
+
+    def test_clear_formatting(self):
+        self.occ_a.font_size, self.occ_a.highlight_color = 36, 'ED7D31'
+        self.occ_a.save()
+        response = self.client.patch(self.url, {'updates': [
+            {'id': self.occ_a.id, 'font_size': None, 'is_bold': False,
+             'is_underlined': False, 'highlight_color': ''},
+        ]}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.occ_a.refresh_from_db()
+        self.assertIsNone(self.occ_a.font_size)
+        self.assertEqual(self.occ_a.highlight_color, '')
+
+    def test_rejects_invalid_size_color_and_unknown_id(self):
+        for updates in (
+            [{'id': self.occ_a.id, 'font_size': 30}],
+            [{'id': self.occ_a.id, 'highlight_color': '123456'}],
+            [{'id': 999999, 'is_bold': True}],
+            [],
+        ):
+            response = self.client.patch(self.url, {'updates': updates}, format='json')
+            self.assertEqual(response.status_code, 400, updates)
+        self.occ_a.refresh_from_db()
+        self.assertIsNone(self.occ_a.font_size)
+
+    def test_no_activity_log_and_exposed_in_ayah_detail(self):
+        self.client.patch(self.url, {'updates': [{'id': self.occ_a.id, 'is_underlined': True}]}, format='json')
+        self.assertFalse(ActivityLog.objects.exists())
+        response = self.client.get(reverse('quran:ayah_detail', args=['1:1']))
+        first = response.data['word_occurrences'][0]
+        self.assertTrue(first['is_underlined'])
+        self.assertIn('highlight_color', first)
+
+    def test_requires_auth(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.patch(self.url, {'updates': [{'id': self.occ_a.id, 'is_bold': True}]}, format='json')
+        self.assertEqual(response.status_code, 401)
+
+
+class WordListSearchTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='admin', password='pass1234')
+        self.client.force_authenticate(user=self.user)
+        self.url = reverse('quran:word_list')
+        self.rahim = Word.objects.create(arabic_text='رَحِيمٞ')
+        self.al_rahim = Word.objects.create(arabic_text='ٱلرَّحِيمِ')
+        self.rahman = Word.objects.create(arabic_text='ٱلرَّحۡمَٰنِ')
+        WordNote.objects.create(word=self.rahman, root='رَحِمَ')
+
+    def _ids(self, search):
+        response = self.client.get(self.url, {'search': search})
+        self.assertEqual(response.status_code, 200)
+        return {row['id'] for row in response.data['results']}
+
+    def test_whole_word_only(self):
+        self.assertEqual(self._ids('رحيم'), {self.rahim.id})
+        self.assertEqual(self._ids('الرحيم'), {self.al_rahim.id})
+        self.assertEqual(self._ids('حيم'), set())
+
+    def test_root_must_match_exactly(self):
+        self.assertEqual(self._ids('رحم'), {self.rahman.id})
+        self.assertEqual(self._ids('رح'), set())
+
+    def test_counts_follow_the_same_filter(self):
+        response = self.client.get(self.url, {'search': 'رحيم'})
+        self.assertEqual(response.data['counts']['all'], 1)

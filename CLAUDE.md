@@ -166,7 +166,7 @@ QuranInBangla/
 |---|---|---|
 | id | integer PK | |
 | arabic_text | text unique | **Canonical form**, NOT raw API text. Quranic annotation marks (waqf signs, rub-el-hizb, sajdah marker, silent-letter marks — U+06D6–U+06ED, **except U+06E1** which is kept — see below) are stripped, and the result is NFC-normalized. Exact match on this canonical form (e.g. `eat` ≠ `eats` ≠ `eating`, different harakat/case endings ARE different words) — see "Word `arabic_text` canonicalization" below |
-| normalized_text | text | Diacritics-stripped (harakat + tashkeel + annotations), auto-generated for search |
+| normalized_text | text | Search key from `normalize_for_search()`: every diacritic/mark stripped and alif/yeh forms folded (ٱ أ إ آ → ا, ى → ي); auto-generated in `Word.save()` |
 | is_meaning_final | boolean | default false — for progress tracking only, not a lock |
 | created_at | timestamp | |
 | updated_at | timestamp | |
@@ -188,8 +188,21 @@ QuranInBangla/
 | position | integer | Order of word within the ayah |
 | raw_text | text | **Exact text as it appears at this specific position** — including any waqf sign, rub-el-hizb marker, or silent-letter mark. `word.arabic_text` is the cleaned canonical form (identity/meaning/note linking); this field is what word-by-word display should render, so nothing is lost visually |
 | meaning_id | FK → word_meaning | nullable until client assigns first meaning |
+| font_size | smallint | nullable — MS Word size list in **pt** (8…72, see `WordOccurrence.FONT_SIZES`); null = page default (22pt) |
+| is_bold | boolean | default false |
+| is_underlined | boolean | default false |
+| highlight_color | varchar(6) | `''` = none, else one of 8 hex values (`WordOccurrence.HighlightColor`) |
 
 unique_together: (ayah_id, position)
+
+The four formatting columns are MS Word-style display formatting of this
+one occurrence's **Arabic text only** (never the Bangla meaning/translation),
+set from the Surah → Ayah view's toolbar via `PATCH
+/api/word-occurrences/format/` (bulk, one entry per selected word). They are
+**per occurrence** — formatting a word in one ayah never touches the same
+word elsewhere. Purely presentational: no `activity_log` row, and only the
+Surah → Ayah view renders them for now. Frontend constants live in
+`frontend/src/utils/wordFormat.js` — keep them in sync with the model.
 
 ### `word_note`
 One-to-one with `word`. All fields are optional text fields.
@@ -294,13 +307,22 @@ gaps). Run both after any fresh import.
 - `word.is_meaning_final` is a progress flag only. It does NOT lock or prevent
   future overrides.
 
-### normalized_text vs. arabic_text — two different normalizer functions
-`apps/quran/services/text_normalizer.py` has two functions, used for two
+### normalized_text vs. arabic_text — different normalizer functions
+`apps/quran/services/text_normalizer.py` has these functions, used for
 different purposes — do not conflate them:
 
-- `strip_diacritics()` — full strip: tashkeel/harakat (U+064B–U+065F),
-  tatweel, AND Quranic annotation marks (U+06D6–U+06ED). Used ONLY for
-  `word.normalized_text`, which powers diacritics-insensitive search.
+- `normalize_for_search()` — builds `word.normalized_text` AND must be
+  applied to every search query (both sides through the same function).
+  Runs `strip_diacritics()` (tashkeel/harakat, tatweel, Quranic annotation
+  marks U+06D6–U+06ED), then also strips the marks pyarabic misses
+  (U+0610–U+061A, U+064B–U+065F incl. maddah/hamza-above/below, U+0670
+  dagger alif) and folds alif forms (آ أ إ ٱ → ا) and alif maksura
+  (ى → ي) so ordinary-keyboard typing finds Quranic spellings. The search
+  page and the Word Dictionary filter both match **whole words only**
+  (`normalized_text == query key`, never a substring — client
+  requirement); the Dictionary also matches a word whose `word_note.root`
+  equals the query under the same normalization. Changing this function requires a
+  data migration recomputing `normalized_text` (see migration 0010).
 - `strip_quranic_annotations()` — narrower strip: ONLY Quranic annotation
   marks (U+06D6–U+06ED, **except U+06E1**, see above) and stray control
   characters (e.g. U+200F). Harakat/tashkeel are kept. Used to compute the
@@ -435,6 +457,9 @@ Both are read-only and should report zero issues.
 14. **Recent Activity feed** — dashboard shows a live feed of recent ayah/word
     edits (see `activity_log` and "Activity logging" above); clicking an
     entry navigates to that ayah's or word's page
+15. **Word formatting** — Word-style toolbar on the Surah → Ayah view
+    (font size, bold, underline, highlight) for selected Arabic words;
+    saved per occurrence (see `word_occurrence` above)
 
 ---
 

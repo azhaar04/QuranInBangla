@@ -24,6 +24,7 @@ function WordGridItem({ occurrence, selected, onClick }) {
   return (
     <button
       type="button"
+      data-occ-id={occurrence.id}
       onClick={onClick}
       className={`flex flex-col items-center gap-1.5 rounded-xl border-[1.333px] px-3 py-2 transition-colors hover:border-progress-fill hover:bg-word-hover-bg ${
         selected ? 'border-progress-fill bg-word-hover-bg' : 'border-transparent'
@@ -63,13 +64,17 @@ export default function AyahWorkspacePage() {
   const location = useLocation()
   const verseKey = `${surahNumber}:${ayahNumber}`
 
-  const backTo = {
+  // Back arrow returns to wherever the workspace was opened from: a caller
+  // can pass its own `backTo`/`backState`/`backLabel` (e.g. the search page,
+  // to restore its query and results); otherwise the surah's ayah list.
+  const backTo = location.state?.backTo ?? {
     pathname: `/surahs/${surahNumber}`,
     search: location.state?.fromPage ? `?page=${location.state.fromPage}` : '',
   }
-  const backState = location.state?.scrollToAyah
-    ? { scrollToAyah: location.state.scrollToAyah }
-    : undefined
+  const backState =
+    location.state?.backState ??
+    (location.state?.scrollToAyah ? { scrollToAyah: location.state.scrollToAyah } : undefined)
+  const backLabel = location.state?.backLabel ?? 'সূরার আয়াত তালিকায় ফিরে যান'
 
   const [ayah, setAyah] = useState(null)
   const [surah, setSurah] = useState(null)
@@ -81,7 +86,14 @@ export default function AyahWorkspacePage() {
   const [justSaved, setJustSaved] = useState(false)
   const [error, setError] = useState(null)
   const [selectedOccurrenceId, setSelectedOccurrenceId] = useState(null)
+  // The word that stays shown as selected in the grid — set when arriving
+  // from a word click on the Surah -> Ayah view, and moved by any later word
+  // click here. Unlike selectedOccurrenceId it doesn't open the modal.
+  const [focusedOccurrenceId, setFocusedOccurrenceId] = useState(
+    location.state?.focusOccurrenceId ?? null,
+  )
 
+  const wordGridRef = useRef(null)
   const translationRef = useRef(null)
   const notesRef = useRef(null)
   const autoOpenedOccurrenceRef = useRef(false)
@@ -114,6 +126,16 @@ export default function AyahWorkspacePage() {
     }
     autoOpenedOccurrenceRef.current = true
   }, [loading, ayah, location.state])
+
+  // Bring the focused word into view however long the ayah is: scroll the
+  // word grid (its own scroll box) to it, then the page if needed.
+  useEffect(() => {
+    if (loading || !ayah || focusedOccurrenceId === null) return
+    const node = wordGridRef.current?.querySelector(`[data-occ-id="${focusedOccurrenceId}"]`)
+    node?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    // Only on load / arrival — not on every later word click.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, ayah?.id])
 
   useEffect(() => {
     autoResizeTextarea(translationRef.current, translationText)
@@ -166,7 +188,8 @@ export default function AyahWorkspacePage() {
               to={backTo}
               state={backState}
               className="text-muted-2 hover:text-heading"
-              aria-label="সূরার আয়াত তালিকায় ফিরে যান"
+              aria-label={backLabel}
+              title={backLabel}
             >
               <ArrowLeft className="h-5 w-5" />
             </Link>
@@ -208,7 +231,8 @@ export default function AyahWorkspacePage() {
             to={backTo}
             state={backState}
             className="text-muted-2 hover:text-heading"
-            aria-label="সূরার আয়াত তালিকায় ফিরে যান"
+            aria-label={backLabel}
+              title={backLabel}
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
@@ -257,6 +281,7 @@ export default function AyahWorkspacePage() {
           </div>
 
           <div
+            ref={wordGridRef}
             dir="rtl"
             className="flex flex-wrap content-start justify-start gap-x-8 gap-y-5 overflow-y-auto px-8 py-6"
             style={{ maxHeight: 'clamp(160px, 40vh, 440px)' }}
@@ -265,8 +290,13 @@ export default function AyahWorkspacePage() {
               <WordGridItem
                 key={occurrence.id}
                 occurrence={occurrence}
-                selected={occurrence.id === selectedOccurrenceId}
-                onClick={() => setSelectedOccurrenceId(occurrence.id)}
+                selected={
+                  occurrence.id === selectedOccurrenceId || occurrence.id === focusedOccurrenceId
+                }
+                onClick={() => {
+                  setSelectedOccurrenceId(occurrence.id)
+                  setFocusedOccurrenceId(occurrence.id)
+                }}
               />
             ))}
           </div>
@@ -284,6 +314,7 @@ export default function AyahWorkspacePage() {
               )}
             </div>
             <textarea
+              dir="auto"
               ref={translationRef}
               rows={1}
               value={translationText}
@@ -300,6 +331,7 @@ export default function AyahWorkspacePage() {
               <span className="text-[14.667px] text-muted-2">আরবি, বাংলা বা ইংরেজি — যেকোনো ভাষায়</span>
             </div>
             <textarea
+              dir="auto"
               ref={notesRef}
               rows={1}
               value={notes}

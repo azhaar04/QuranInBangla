@@ -34,6 +34,7 @@ function Field({ label, children }) {
 function AutoTextarea({ inputRef, value, onChange, placeholder, minHeight, maxHeight }) {
   return (
     <textarea
+      dir="auto"
       ref={inputRef}
       rows={1}
       value={value}
@@ -158,6 +159,7 @@ export default function WordAnalysisModal({ occurrence, open, onClose, onSaved }
 
         <Field label="শব্দের বাংলা অনুবাদ">
           <input
+            dir="auto"
             value={meaningText}
             onChange={(e) => setMeaningText(e.target.value)}
             className={INPUT_CLASS}
@@ -224,6 +226,7 @@ export default function WordAnalysisModal({ occurrence, open, onClose, onSaved }
 
         <Field label="Grammatical Information">
           <input
+            dir="auto"
             value={note.grammatical_information}
             onChange={(e) => updateNote('grammatical_information', e.target.value)}
             className={INPUT_CLASS}
@@ -250,6 +253,7 @@ export default function WordAnalysisModal({ occurrence, open, onClose, onSaved }
 
         <label className="flex items-center gap-3 rounded-[10.667px] border-[1.333px] border-border-subtle bg-white px-4 py-3.5">
           <input
+            dir="auto"
             type="checkbox"
             checked={isMeaningFinal}
             onChange={(e) => setIsMeaningFinal(e.target.checked)}

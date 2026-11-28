@@ -15,6 +15,22 @@
   font-display: swap;
 }
 
+/* Same QPC Hafs font, but only for Arabic-script codepoints and scaled up
+   to sit well next to UI-sized Latin/Bangla text. Listed first in
+   --font-sans so ANY Arabic typed or shown in ordinary UI text — inputs,
+   textareas, labels, messages — renders like the Quran display text
+   instead of the OS's default Arabic font. Bangla/Latin glyphs fall
+   through to Inter / Noto Sans Bengali because of unicode-range. */
+@font-face {
+  font-family: "QPCHafsUI";
+  src:
+    url("https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.woff2") format("woff2"),
+    url("https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf") format("truetype");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+  size-adjust: 135%;
+  font-display: swap;
+}
+
 @theme {
   --color-brand-dark: #063d2c;
   --color-gold: #c9a227;
@@ -65,6 +81,7 @@
 
   --color-modal-border: #e4e0d7;
   --color-search-highlight: #fbf3d9;
+  --color-search-match: #f3d46b;
 
   --shadow-login-card: 0px 40px 106.667px 0px rgba(0, 0, 0, 0.35);
   --shadow-modal: 0px 32px 40px 0px rgba(0, 0, 0, 0.22);
@@ -72,7 +89,7 @@
   /* Latin glyphs render in Inter; the browser falls through to Noto Sans
      Bengali (with Kalpurush as an extra fallback) for Bengali glyphs —
      one stack covers both scripts without per-element font classing. */
-  --font-sans: "Inter", "Noto Sans Bengali", "Kalpurush", system-ui, sans-serif;
+  --font-sans: "QPCHafsUI", "Inter", "Noto Sans Bengali", "Kalpurush", system-ui, sans-serif;
   --font-arabic: "QPCHafs", serif;
 }
 

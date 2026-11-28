@@ -132,9 +132,35 @@ class WordOccurrenceSerializer(serializers.ModelSerializer):
         model = WordOccurrence
         fields = [
             'id', 'position', 'word', 'word_arabic_text', 'raw_text', 'meaning', 'meaning_text',
-            'word_is_meaning_final',
+            'word_is_meaning_final', 'font_size', 'is_bold', 'is_underlined', 'highlight_color',
         ]
-        read_only_fields = ['word', 'raw_text']
+        read_only_fields = [
+            'word', 'raw_text', 'font_size', 'is_bold', 'is_underlined', 'highlight_color',
+        ]
+
+
+class WordOccurrenceFormatItemSerializer(serializers.Serializer):
+    """One entry of a bulk formatting update. Fields left out are untouched."""
+
+    id = serializers.IntegerField()
+    font_size = serializers.ChoiceField(
+        choices=WordOccurrence.FONT_SIZES, allow_null=True, required=False
+    )
+    is_bold = serializers.BooleanField(required=False)
+    is_underlined = serializers.BooleanField(required=False)
+    highlight_color = serializers.ChoiceField(
+        choices=WordOccurrence.HighlightColor.choices, allow_blank=True, required=False
+    )
+
+
+class WordOccurrenceFormatSerializer(serializers.Serializer):
+    updates = WordOccurrenceFormatItemSerializer(many=True, allow_empty=False, max_length=2000)
+
+    def validate_updates(self, updates):
+        ids = [item['id'] for item in updates]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError('Duplicate occurrence id.')
+        return updates
 
 
 class AyahSerializer(serializers.ModelSerializer):

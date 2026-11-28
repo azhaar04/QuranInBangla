@@ -22,6 +22,7 @@ export default function TextField({
           <Icon className="pointer-events-none absolute left-3 h-4 w-4 text-neutral-400" />
         )}
         <input
+          dir="auto"
           type={inputType}
           className={`h-14 w-full rounded-[10.667px] border border-input-bg bg-white text-[18px] text-input-text placeholder:text-neutral-500 focus:border-brand-dark focus:outline-none focus:ring-1 focus:ring-brand-dark ${
             Icon ? 'pl-10' : 'pl-3'

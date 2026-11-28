@@ -19,9 +19,10 @@ from apps.quran.serializers import (
     WordListSerializer,
     WordMeaningSerializer,
     WordNoteSerializer,
+    WordOccurrenceFormatSerializer,
     WordOccurrenceSerializer,
 )
-from apps.quran.services.text_normalizer import strip_diacritics
+from apps.quran.services.text_normalizer import normalize_for_search
 
 
 def _surah_queryset():
@@ -150,8 +151,10 @@ class SearchPagination(PageNumberPagination):
 
 
 class SearchAyahView(generics.ListAPIView):
-    """Word search: finds ayahs containing a Word whose arabic_text or
-    normalized_text matches the query, one result row per ayah (see
+    """Word search: finds ayahs containing a Word that matches the query as a
+    WHOLE word — never as part of a longer word (client requirement).
+    Diacritics/alif-form-insensitive: both sides go through
+    normalize_for_search(). One result row per ayah (see
     SearchResultSerializer for how the shown portion is windowed)."""
 
     permission_classes = [IsAuthenticated]
@@ -165,9 +168,9 @@ class SearchAyahView(generics.ListAPIView):
             return Ayah.objects.none()
 
         self.matched_word_ids = set(
-            Word.objects.filter(
-                Q(normalized_text__icontains=strip_diacritics(query)) | Q(arabic_text__icontains=query)
-            ).values_list('id', flat=True)
+            Word.objects.filter(normalized_text=normalize_for_search(query)).values_list(
+                'id', flat=True
+            )
         )
         if not self.matched_word_ids:
             return Ayah.objects.none()
@@ -209,9 +212,19 @@ class WordListView(generics.ListAPIView):
         queryset = _word_queryset()
         search = self.request.query_params.get('search')
         if search:
-            queryset = queryset.filter(
-                Q(normalized_text__icontains=strip_diacritics(search)) | Q(note__root__icontains=search)
-            ).distinct()
+            # Whole-word match only (client requirement, same as the search
+            # page): the word itself, or a word whose grammatical root is
+            # exactly the query — never a word/root merely containing it.
+            # Diacritics/alif-form-insensitive via normalize_for_search().
+            # Roots are free text without a stored search key, so they're
+            # compared in Python (only notes with a root are scanned).
+            key = normalize_for_search(search)
+            root_word_ids = [
+                word_id
+                for word_id, root in WordNote.objects.exclude(root='').values_list('word_id', 'root')
+                if normalize_for_search(root.strip()) == key
+            ]
+            queryset = queryset.filter(Q(normalized_text=key) | Q(id__in=root_word_ids))
         return queryset
 
     def get_queryset(self):
@@ -264,6 +277,48 @@ class WordNoteView(generics.RetrieveUpdateAPIView):
         word = get_object_or_404(Word, pk=self.kwargs['word_id'])
         note, _ = WordNote.objects.get_or_create(word=word)
         return note
+
+
+FORMAT_FIELDS = ('font_size', 'is_bold', 'is_underlined', 'highlight_color')
+
+
+class WordOccurrenceFormatView(generics.GenericAPIView):
+    """Bulk-applies Word-style formatting (font size, bold, underline,
+    highlight) to one or more word occurrences — the Surah -> Ayah view's
+    toolbar sends every selected word in one request. Each update carries
+    its own values since e.g. "grow font" moves mixed sizes independently.
+    Formatting is presentational only, so no ActivityLog row is created."""
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = WordOccurrenceFormatSerializer
+    http_method_names = ['patch', 'head', 'options']
+
+    def patch(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updates = {item['id']: item for item in serializer.validated_data['updates']}
+
+        occurrences = list(WordOccurrence.objects.filter(id__in=updates.keys()))
+        missing = set(updates) - {o.id for o in occurrences}
+        if missing:
+            return Response(
+                {'updates': [f'Word occurrence {i} not found.' for i in sorted(missing)]},
+                status=400,
+            )
+
+        changed_fields = set()
+        for occurrence in occurrences:
+            for field in FORMAT_FIELDS:
+                if field in updates[occurrence.id]:
+                    setattr(occurrence, field, updates[occurrence.id][field])
+                    changed_fields.add(field)
+        if changed_fields:
+            WordOccurrence.objects.bulk_update(occurrences, sorted(changed_fields))
+
+        return Response([
+            {'id': o.id, **{field: getattr(o, field) for field in FORMAT_FIELDS}}
+            for o in sorted(occurrences, key=lambda o: o.id)
+        ])
 
 
 class WordOccurrenceAnalysisView(generics.GenericAPIView):

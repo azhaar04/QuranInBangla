@@ -1,7 +1,7 @@
 from django.db import models
 import unicodedata
 from django.conf import settings
-from apps.quran.services.text_normalizer import strip_diacritics
+from apps.quran.services.text_normalizer import normalize_for_search
 
 
 class Surah(models.Model):
@@ -86,7 +86,7 @@ class Word(models.Model):
 
     def save(self, *args, **kwargs):
         self.arabic_text = unicodedata.normalize('NFC', self.arabic_text)
-        self.normalized_text = strip_diacritics(self.arabic_text)
+        self.normalized_text = normalize_for_search(self.arabic_text)
         super().save(*args, **kwargs)
 
 
@@ -118,6 +118,22 @@ class WordMeaning(models.Model):
 
 
 class WordOccurrence(models.Model):
+    # Word-processor-style display formatting for this one occurrence's
+    # Arabic text (Surah -> Ayah view). Per-occurrence on purpose: formatting
+    # a word in one ayah never affects the same word elsewhere. Purely
+    # presentational — never logged to ActivityLog.
+    FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]  # pt, MS Word's list
+
+    class HighlightColor(models.TextChoices):
+        LIGHT_GRAY = 'E6E6E6', 'Light Gray'
+        PALE_BLUE = 'CCEDFF', 'Pale Blue'
+        CYAN = '00FFFF', 'Cyan'
+        LIGHT_PINK = 'FECCFF', 'Light Pink'
+        YELLOW = 'FFFF00', 'Yellow'
+        GOLD = 'FFC000', 'Gold'
+        ORANGE = 'ED7D31', 'Orange'
+        LIME_GREEN = '99FF32', 'Lime Green'
+
     ayah = models.ForeignKey(Ayah, on_delete=models.CASCADE, related_name='word_occurrences')
     word = models.ForeignKey(Word, on_delete=models.CASCADE, related_name='occurrences')
     position = models.PositiveIntegerField()
@@ -129,6 +145,14 @@ class WordOccurrence(models.Model):
         blank=True,
         related_name='occurrences',
     )
+    font_size = models.PositiveSmallIntegerField(
+        null=True, blank=True, choices=[(s, str(s)) for s in FONT_SIZES]
+    )  # null = page default
+    is_bold = models.BooleanField(default=False)
+    is_underlined = models.BooleanField(default=False)
+    highlight_color = models.CharField(
+        max_length=6, blank=True, default='', choices=HighlightColor.choices
+    )  # '' = no highlight
 
     class Meta:
         db_table = 'word_occurrence'

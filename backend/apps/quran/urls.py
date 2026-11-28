@@ -18,6 +18,7 @@ from apps.quran.views import (
     WordMeaningSetDefaultView,
     WordNoteView,
     WordOccurrenceAnalysisView,
+    WordOccurrenceFormatView,
 )
 
 app_name = 'quran'
@@ -42,6 +43,11 @@ urlpatterns = [
         'word-meanings/<int:pk>/set-default/',
         WordMeaningSetDefaultView.as_view(),
         name='word_meaning_set_default',
+    ),
+    path(
+        'word-occurrences/format/',
+        WordOccurrenceFormatView.as_view(),
+        name='word_occurrence_format',
     ),
     path(
         'word-occurrences/<int:pk>/analysis/',
